@@ -39,7 +39,7 @@ import NovrinKit
     }
     static func makeFiles() {
         try! FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-        func put(_ n: String, _ d: Data) { try! d.write(to: files.appendingPathComponent(n)) }
+        func put(_ n: String, _ d: @autoclosure () -> Data) { let u = files.appendingPathComponent(n); if !FileManager.default.fileExists(atPath: u.path) { try! d().write(to: u) } }
         put("The Lamp at Orrin Head.epub", Samples.story())
         let some = [("A Ledger of Small Rivers", "Joran Hale"), ("Salt and Copper", "Nadia Firth"), ("The Patient Clock", "Mira Oldwater"), ("Winter Maps", "Elias Kern"), ("Letters to a Bridge", "Oona Marsh"), ("The Crooked Orchard", "Tomas Reed"), ("Bread for the Night Train", "Ines Calder"), ("Quiet Engines", "Ruben Vale"), ("The Sparrow Cellar", "Mira Oldwater")]
         for (n, b) in some.enumerated() { put("\(b.0).epub", Samples.simple(n + 20, title: b.0, author: b.1, chapters: 5, paragraphs: 14, hasCover: n % 3 != 2)) }
@@ -160,9 +160,5 @@ import NovrinKit
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
-}
-@MainActor enum SelfTest {
-    nonisolated static let folder: URL? = nil
-    static func runIfAsked(_ app: AppDelegate) -> Bool { false }
 }
 #endif

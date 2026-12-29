@@ -17,7 +17,7 @@ enum Panel: String { case contents, marks, search }
 
 /// The open book: where the user is, what is on the page, and what they do with it.
 @MainActor @Observable final class ReaderModel {
-    @ObservationIgnored unowned let model: BooksModel
+    @ObservationIgnored let model: BooksModel
     private(set) var book: Book
     @ObservationIgnored let form: Form
     /// The first letter the user came to. Changes only when they move, never with the look.

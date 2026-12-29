@@ -303,8 +303,11 @@ public final class Flow: @unchecked Sendable {
         if i == kCFNotFound { i = 0 }
         i += Self.origin(z)
         if !isNear, i > z.a, !z.isMixed, CTLineGetOffsetForStringIndex(z.line, i - Self.origin(z), nil) > x { i -= 1 }
-        // Behind the last letter of a line is still that line
-        return min(max(z.a, i), isNear ? (n + 1 < lines.count && z.b < part.text.length && i >= z.b ? max(z.a, z.b - 1) : z.b) : max(z.a, z.b - 1))
+        guard isNear else { return min(max(z.a, i), max(z.a, z.b - 1)) }
+        // Behind the last letter of a line; the space or the end of the paragraph there is not meant
+        var end = z.b
+        while end > z.a, [32, 10, 0x2028].contains(part.text.character(at: end - 1)) { end -= 1 }
+        return min(max(z.a, i), end)
     }
 
     // MARK: Drawing

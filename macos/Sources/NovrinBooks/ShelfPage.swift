@@ -109,7 +109,7 @@ private struct InTexts: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(verbatim: b.title + (b.author.isEmpty ? "" : " · " + b.author)).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                                 ForEach(f.hits) { h in
-                                    Button { model.open(b.id, at: h.place, length: h.end - h.place.at) } label: { Text(h.text).font(.system(size: 13)).lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("Open the book here")
+                                    Button { model.open(b.id, at: h.place, length: h.end - h.place.at) } label: { Text(h.text).font(.system(size: 13)).lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("Open the book here").accessibilityLabel("\(b.title): \(h.line)")
                                 }
                                 if f.count > f.hits.count { Text(verbatim: "and more in this book").font(.system(size: 12)).foregroundStyle(skin.soft) }
                             }

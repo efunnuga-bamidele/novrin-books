@@ -41,6 +41,19 @@ final class LeafView: NSView {
     private(set) var isMoving = false
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    private var away = 0
+    /// The keys belong to the page when the book opens, when a panel, a card or a note is put away, and whenever nothing else has them.
+    func takeKeys(isNew: Bool = false) {
+        guard let r = reader else { return }
+        let n = (r.panel == nil ? 1 : 0) + (r.card == nil ? 1 : 0) + (r.note == nil ? 1 : 0), isFree = isNew || n > away
+        away = n
+        Task { [weak self] in
+            guard let self, let w = window, w.attachedSheet == nil, self.reader?.note == nil else { return }
+            let f = w.firstResponder
+            if isFree || f == nil || f === w { if f !== self { w.makeFirstResponder(self) } }
+        }
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { takeKeys(isNew: true) } }
     override var isOpaque: Bool { true }
     private var scale: Double { Double(window?.backingScaleFactor ?? 2) }
 
@@ -375,13 +388,14 @@ struct LeafArea: NSViewRepresentable {
     }
     func updateNSView(_ s: LeafScroll, context: Context) {
         // Asked for, so that a change of either brings us here
-        _ = (reader.strokes, reader.stands, reader.look)
+        _ = (reader.strokes, reader.stands, reader.look, reader.panel, reader.card, reader.note?.id)
         s.reader = reader
         let v = s.documentView as! LeafView
         v.reader = reader
         s.backgroundColor = Paper.of(reader.look.paper).back
         s.scrollerKnobStyle = reader.look.paper == .dark ? .light : .dark
         v.update()
+        v.takeKeys()
     }
     func makeCoordinator() -> Watch { Watch() }
     @MainActor final class Watch: NSObject {
