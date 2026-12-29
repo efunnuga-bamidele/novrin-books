@@ -205,6 +205,28 @@ private func bookmark(_ m: Mark) -> String { "\(m.part) \(m.start) \(m.end) \(m.
     @Test func anAddressHidesNothing() {
         #expect(ReaderModel.shown("https://a.org/\u{202E}gpj.exe") == "https://a.org/%E2%80%AEgpj.exe" && ReaderModel.shown("https://a.org/x?y=1").hasSuffix("x?y=1"))
     }
+    /// Exactly the words that were dragged over, far down a page and after signs that count double.
+    @Test func aDragInAPDFTakesItsWords() async throws {
+        var lines = (0..<33).map { "Line \($0) stands here with plain words" }
+        lines[8] = "The 😀 stands after them"; lines[14] = "an office is fluffy"; lines[20] = "here is שלום in it"
+        let d = try await Desk(), b = try await d.add("a.pdf", Samples.page(lines)), r = try await d.open(b)
+        d.leaf.update(); _ = r.sheet(0, width: 800)
+        try await d.wait("for the page") { r.sheets[0] != nil }
+        for w in ["Line 3 stands", "after them", "office", "fluffy", "Line 32 stands here"] { try d.drag(r, w); #expect(r.highlight(.green)?.words == w) }
+        // A sign that counts double is never cut in half, wherever the drag ends in it
+        let t = try r.form.part(0).text, face = t.range(of: "😀")
+        try #require(face.location != NSNotFound)
+        let one = try #require(d.leaf.boxes(0, face.location, NSMaxRange(face)).first), next = try #require(d.leaf.boxes(0, NSMaxRange(face) + 4, NSMaxRange(face) + 5).first)
+        for part in [0.1, 0.4, 0.6, 0.9] {
+            d.leaf.down(CGPoint(x: one.minX + one.width * part, y: one.midY), clicks: 1); d.leaf.drag(CGPoint(x: next.midX, y: one.midY)); d.leaf.up(CGPoint(x: next.midX, y: one.midY), clicks: 1)
+            let got = try #require(r.highlight(.green)?.words)
+            #expect(got.hasPrefix("😀") == (part < 0.5) && !got.contains("\u{FFFD}") && got.utf16.count > 1, "\(part): \(got)")
+        }
+        // Hebrew runs to the left
+        let h = try #require(Search.inside(r.form, "שלום", most: 1).first), q = try #require(d.leaf.boxes(0, h.place.at, h.end).first)
+        d.leaf.down(CGPoint(x: q.maxX - 1, y: q.midY), clicks: 1); d.leaf.drag(CGPoint(x: q.minX + 1, y: q.midY)); d.leaf.up(CGPoint(x: q.minX + 1, y: q.midY), clicks: 1)
+        #expect(r.highlight(.green)?.words == "שלום")
+    }
     @Test func aBookmarkComesAndGoes() async throws {
         let d = try await Desk(), b = try await d.add("a.epub", Samples.story()), r = try await d.open(b)
         r.next(); r.next()

@@ -78,12 +78,12 @@ A book that ends the helper gets the reason beside its name in the list of what 
 
 ## A place in a book
 
-`(part, position)`: the number of the part and the number of UTF-16 units in its text. It does not depend on font, size, window or columns. Long parts are cut at paragraphs, and long tables between two rows, into pieces of about 60,000 characters, so that layout never has more than that to do; a paragraph over 8,000 characters is cut at a space. In a PDF a part is a page. The form of a PDF is made again with each version of macOS, because its text comes from there.
+`(part, position)`: the number of the part and the number of UTF-16 units in its text. It does not depend on font, size, window or columns. Long parts are cut at paragraphs, and long tables between two rows, into pieces of about 60,000 characters, so that layout never has more than that to do; a paragraph over 8,000 characters is cut at a space. In a PDF a part is a page. Each letter's box is asked for with the same number as its place in the text (`selection(for:)`; `characterBounds` skips line ends and shifts), and joined letters such as ﬃ are written out as letters. The form of a PDF is made again with each version of macOS, because its text comes from there.
 
 A highlight keeps: part, start, end, **the words themselves**, 40 characters before and after, and a fingerprint of the text of its part. When a book is opened:
 
 1. Fingerprint equal and the words are there: it is exact.
-2. Otherwise (a later version of the app reads the book differently): the words are looked for in the whole book. A place is taken only when what stands around the words fits too, and clearly better than anywhere else. A single place with the same words is not enough.
+2. Otherwise (a later version of the app reads the book differently): the words are looked for in the whole book. A place is taken only when what stands around the words fits too, and clearly better than anywhere else. A single place with the same words is not enough. Words with little around them are found again only on the same short page.
 3. Otherwise it is listed under "place not found" with its words and note, drawn nowhere, and deleted only by the user.
 
 The place where the user reads is kept in the same way. It changes only when the user moves, not when the look changes: larger and smaller again leads to the same line.

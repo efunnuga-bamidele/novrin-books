@@ -99,6 +99,23 @@ public enum Samples {
         return p.dataRepresentation()!
     }
 
+    /// One page of a PDF, each line as given; `ink` colours the words it knows.
+    public static func page(_ lines: [String], font: String = "HoeflerText-Regular", ink: [String: CGColor] = [:]) -> Data {
+        let out = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 420, height: 800)
+        let c = CGContext(consumer: CGDataConsumer(data: out)!, mediaBox: &box, nil)!
+        c.beginPDFPage(nil)
+        for (n, l) in lines.enumerated() {
+            let t = NSMutableAttributedString(string: l, attributes: [.init(kCTFontAttributeName as String): CTFontCreateWithName(font as CFString, 14, nil), .init(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)])
+            for (w, i) in ink { let r = (l as NSString).range(of: w); if r.location != NSNotFound { t.addAttribute(.init(kCTForegroundColorAttributeName as String), value: i, range: r) } }
+            c.textPosition = CGPoint(x: 50, y: 750 - Double(n) * 22)
+            CTLineDraw(CTLineCreateWithAttributedString(t), c)
+        }
+        c.endPDFPage()
+        c.closePDF()
+        return out as Data
+    }
+
     /// A story with everything a reader must show.
     public static func story() -> Data {
         var d = Dice(3)

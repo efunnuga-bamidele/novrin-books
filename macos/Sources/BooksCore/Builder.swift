@@ -259,7 +259,7 @@ final class Builder {
         case "img", "image": try image(a, f); return
         case "li":
             if let k = stack.lastIndex(where: { $0.counter != nil }) {
-                if let v = Int(a["value"] ?? ""), abs(v) < 1_000_000 { stack[k].counter = v }
+                if let v = Int(a["value"] ?? ""), (-999_999...999_999).contains(v) { stack[k].counter = v }
                 if !f.isBare, !stack[k].isBare { marker = stack[k].ordered ? "\(stack[k].counter ?? 1)." : "•" }
                 stack[k].counter = (stack[k].counter ?? 0) &+ 1
             }

@@ -91,7 +91,7 @@ public final class ReaderHost: @unchecked Sendable {
         (version 1)(allow default)
         (deny network*)
         (deny file-write*)(allow file-write* (literal "/dev/null"))
-        (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/Network") (subpath "/Library/Application Support") (subpath "/Library/Preferences") (subpath "/Applications") (subpath "/opt") (subpath "/usr/local") (subpath "/private/etc"))
+        (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/Network") (subpath "/Library/Application Support") (subpath "/Library/Preferences") (subpath "/Library/Keychains") (subpath "/private/var/log") (subpath "/Library/Logs") (subpath "/Applications") (subpath "/opt") (subpath "/usr/local") (subpath "/private/etc"))
         (allow file-read-data (literal \(q(program))) (literal \(q((program as NSString).deletingLastPathComponent))))
         (deny process-fork)(deny process-exec)(allow process-exec (literal \(q(program))))
         (deny user-preference-write)(deny user-preference-read)(deny distributed-notification-post)(deny authorization-right-obtain)(deny job-creation)

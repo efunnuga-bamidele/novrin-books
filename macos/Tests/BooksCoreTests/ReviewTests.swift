@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 @testable import BooksCore
 
@@ -100,5 +101,46 @@ import Testing
         let h = ReaderHost(program: URL(fileURLWithPath: "/usr/bin/true"))
         defer { h.stop() }
         #expect(throws: NoHelper.self) { _ = try h.form(Data("A small book.".utf8), name: "a.txt") }
+    }
+    /// The box of a word must hold its own ink and no other: far down the page, after signs that count double, turned and cut.
+    @Test(arguments: [(0, false), (90, false), (180, false), (270, true), (0, true)]) func theBoxesOfAPDFHoldTheirWords(_ turn: Int, _ isCut: Bool) throws {
+        let red = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1), words = ["second", "after", "office", "שלום", "thirty"]
+        var lines = (0..<33).map { "Line \($0) stands here with plain words" }
+        lines[1] = "a second line"; lines[8] = "😀😀 and 𝒳𝒴 stand after them"; lines[14] = "the office is fluffy"; lines[20] = "here is שלום in it"; lines[30] = "line thirty of all"
+        for w in words {
+            let made = try #require(PDFDocument(data: Samples.page(lines, ink: [w: red]))), one = try #require(made.page(at: 0))
+            one.rotation = turn
+            if isCut { one.setBounds(CGRect(x: 40, y: 30, width: 370, height: 750), for: .cropBox) }
+            let again = try #require(made.dataRepresentation()), d = try #require(PDFDocument(data: again)), p = try #require(d.page(at: 0))
+            let text = Sheets.text(p) as NSString, g = try #require(Drawing(wire: Sheets.page(d, 0, width: 1_000))), r = text.range(of: w)
+            #expect(g.boxes.count == text.length && r.location != NSNotFound, "\(w)")
+            guard r.location != NSNotFound else { continue }
+            let boxes = g.boxes[r.location..<r.location + r.length], data = try #require(g.image.dataProvider?.data), b = try #require(CFDataGetBytePtr(data)), row = g.image.bytesPerRow
+            var own = 0, held = 0, others = 0
+            for y in 0..<g.image.height { for x in 0..<g.image.width {
+                let q = y * row + x * 4, c = [b[q], b[q + 1], b[q + 2]].sorted()
+                // Pure red or dark; the pictures of the signs have other colours
+                guard c[1] < 60, c[2] > 200 || c[2] < 90 else { continue }
+                let isOwn = c[2] > 200, isIn = boxes.contains { $0.insetBy(dx: -0.001, dy: -0.001).contains(CGPoint(x: (Double(x) + 0.5) / Double(g.image.width), y: (Double(y) + 0.5) / Double(g.image.height))) }
+                if isOwn { own += 1; if isIn { held += 1 } } else if isIn { others += 1 }
+            } }
+            #expect(own > 50 && held * 100 >= own * 97 && others * 100 <= own * 3, "\(w): \(held) of \(own), others \(others)")
+        }
+    }
+    @Test func joinedLettersAreFound() throws {
+        let f = try form(Samples.page(["The office is fluffy"]), "a.pdf")
+        #expect(Search.inside(f, "office").count == 1 && Search.inside(f, "fluffy").count == 1 && f.whole.contains("The office is fluffy"))
+    }
+    @Test func aWordWithNothingAroundItIsNotGuessed() throws {
+        let one = try form(Samples.page(["Moby"]), "a.pdf")
+        var m = mark(one, "Moby")
+        let other = try form(Data("Then came Moby at last".utf8), "a.txt")
+        #expect(!Anchor.find(m, in: other).isFound)
+        // The same short page, only read by another version
+        m.print = "older"
+        #expect(Anchor.find(m, in: one).isFound)
+    }
+    @Test func theLowestNumberInAListIsNoCrash() throws {
+        for v in ["-9223372036854775808", "9223372036854775807", "-1", "1e9"] { #expect(try form(Data("<ol start='\(v)'><li value='\(v)'>one</li><li>two</li></ol>".utf8), "a.html").whole.contains("two")) }
     }
 }

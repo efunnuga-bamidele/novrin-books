@@ -180,13 +180,19 @@ final class LeafView: NSView {
         let i = l.into(q)
         if case .text(let f, let p) = l.body { return f.letter(at: i, in: p.lines, isNear: isNear) }
         guard let d = reader?.sheets[l.part] else { return nil }
-        if !isNear { return d.boxes.firstIndex { $0.contains(i) } }
+        // Lines may overlap a little: then the nearer one
+        if !isNear { return d.boxes.indices.filter { d.boxes[$0].contains(i) }.min { abs(d.boxes[$0].midY - i.y) < abs(d.boxes[$1].midY - i.y) } }
+        guard let t = (try? reader?.form.part(l.part))?.text, t.length == d.boxes.count else { return nil }
         var best: (Double, Int)?
         for (k, b) in d.boxes.enumerated() where b.height > 0 {
-            let dy = max(b.minY - i.y, i.y - b.maxY, 0), dx = max(b.minX - i.x, i.x - b.maxX, 0), far = dy * 20 + dx
-            if best.map({ far < $0.0 }) ?? true { best = (far, i.x > b.midX ? k + 1 : k) }
+            let dy = max(b.minY - i.y, i.y - b.maxY, 0), dx = max(b.minX - i.x, i.x - b.maxX, 0), far = dy * 20 + dx + abs(b.midY - i.y) * 0.01
+            if best.map({ far < $0.0 }) ?? true { best = (far, k) }
         }
-        return best?.1
+        return best.map { _, k in
+            // Before or after the whole sign; Hebrew and Arabic run to the left
+            let s = t.rangeOfComposedCharacterSequence(at: k), isLeftward = (0x590...0x8FF).contains(t.character(at: k)) || (0xFB1D...0xFEFC).contains(t.character(at: k))
+            return (i.x > d.boxes[k].midX) != isLeftward ? NSMaxRange(s) : s.location
+        }
     }
     /// Boxes over words, on the paper.
     func boxes(_ part: Int, _ a: Int, _ b: Int) -> [CGRect] {

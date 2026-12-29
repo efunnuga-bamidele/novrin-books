@@ -104,12 +104,17 @@ enum Sheets {
         guard p.pageCount <= Limits.pages else { throw Trouble("The PDF has more than 20,000 pages. That is more than Novrin Books opens.") }
         return p
     }
-    /// The text of a page, unit for unit as its boxes count it.
-    static func text(_ p: PDFPage) -> String {
-        guard let s = p.string else { return "" }
-        let u = Array(s.utf16.prefix(30_000)).map { c -> UInt16 in c == 10 || c == 13 || c == 0x2029 ? 10 : c < 32 || c == 0xFFFC ? 32 : c }
-        return String(decoding: u, as: UTF16.self)
+    /// One unit of our text: which unit of the page's own text it comes from, and which share of its box it has. Joined letters such as ﬃ are written out, so that they are found and copied as letters.
+    struct Sign { var unit: UInt16, from: Int, share = 0, of = 1 }
+    private static let joined: [UInt16: String] = [0xFB00: "ff", 0xFB01: "fi", 0xFB02: "fl", 0xFB03: "ffi", 0xFB04: "ffl", 0xFB05: "st", 0xFB06: "st"]
+    static func signs(_ p: PDFPage) -> [Sign] {
+        var out: [Sign] = []
+        for (k, c) in (p.string ?? "").utf16.prefix(30_000).enumerated() {
+            if let j = joined[c]?.utf16 { for (n, x) in j.enumerated() { out.append(Sign(unit: x, from: k, share: n, of: j.count)) } } else { out.append(Sign(unit: c == 10 || c == 13 || c == 0x2029 ? 10 : c < 32 || c == 0xFFFC ? 32 : c, from: k)) }
+        }
+        return out
     }
+    static func text(_ p: PDFPage) -> String { String(decoding: signs(p).map(\.unit), as: UTF16.self) }
     static func read(_ d: Data) throws(Trouble) -> (Head, [PartData], Data?) {
         let p = try open(d)
         var h = Head(kind: .pdf), parts: [PartData] = [], letters = 0
@@ -174,11 +179,16 @@ enum Sheets {
             return CGRect(x: z.minX / r.width, y: 1 - z.maxY / r.height, width: z.width / r.width, height: z.height / r.height)
         }
         _ = box
-        let s = text(p).utf16.count
+        let s = signs(p)
         var boxes: [Float] = []
-        boxes.reserveCapacity(s * 4)
-        for k in 0..<s {
-            let q = k < p.numberOfCharacters ? seen(p.characterBounds(at: k)) : .zero
+        boxes.reserveCapacity(s.count * 4)
+        for k in s {
+            // Asked by selection: `characterBounds` counts letters in another way than the text, without line ends
+            var q = k.unit == 10 ? .zero : p.selection(for: NSRange(location: k.from, length: 1))?.bounds(for: p) ?? .zero
+            if !q.minX.isFinite || !q.minY.isFinite || q.isEmpty { q = .zero } else {
+                if k.of > 1 { q = CGRect(x: q.minX + q.width * Double(k.share) / Double(k.of), y: q.minY, width: q.width / Double(k.of), height: q.height) }
+                q = seen(q)
+            }
             for x in [q.minX, q.minY, q.width, q.height] { boxes.append(x.isFinite && abs(x) < 50 ? (Float(x) * 100_000).rounded() / 100_000 : 0) }
         }
         var spots: [Drawing.Spot] = []

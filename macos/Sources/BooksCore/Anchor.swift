@@ -55,8 +55,8 @@ public enum Anchor {
             if m.isBookmark, f.head.isFixed, let p = try? f.part(m.part), p.text.length == 0 { (out.start, out.end, out.print, out.isFound) = (0, 0, p.print, true) }
             return out
         }
-        var best: (score: Int, part: Int, at: Int, print: String)?, second = -1, hits = 0
-        let want = m.words as NSString
+        var best: (score: Int, part: Int, at: Int, print: String, isWhole: Bool)?, second = -1, hits = 0
+        let want = m.words as NSString, room = m.before.utf16.count + m.after.utf16.count
         for n in f.head.parts.indices {
             guard let p = try? f.part(n) else { continue }
             var from = 0
@@ -65,14 +65,14 @@ public enum Anchor {
                 guard r.location != NSNotFound else { break }
                 hits += 1
                 let s = common(m.before, p.words(r.location - Mark.around, r.location), fromEnd: true) + common(m.after, p.words(r.location + r.length, r.location + r.length + Mark.around), fromEnd: false)
-                if s > best?.score ?? -1 { second = best?.score ?? -1; best = (s, n, r.location, p.print) } else { second = max(second, s) }
+                if s > best?.score ?? -1 { second = best?.score ?? -1; best = (s, n, r.location, p.print, n == m.part && p.text.length == want.length + room && s == room) } else { second = max(second, s) }
                 from = r.location + 1
             }
         }
         // The words alone are not enough, however few places they have: the same phrase may stand somewhere else while its own place now reads differently
         guard let b = best, hits < 5_000 else { return out }
-        let room = m.before.utf16.count + m.after.utf16.count
-        let isSure = hits == 1 ? want.length >= 200 || b.score >= min(room, 12) : b.score >= min(room, 16) && b.score >= second + 8
+        // With little or nothing around it, only the very same short part at its old number will do
+        let isSure = hits == 1 ? want.length >= 200 || b.score >= 12 || b.isWhole : b.score >= max(12, min(room, 16)) && b.score >= second + 8
         guard isSure else { return out }
         (out.part, out.start, out.end, out.print, out.isFound) = (b.part, b.at, m.isBookmark ? b.at : b.at + want.length, b.print, true)
         return out
