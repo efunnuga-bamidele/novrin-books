@@ -170,7 +170,9 @@ public final class Search: @unchecked Sendable {
         var a = max(0, at.location - 60)
         // From the beginning of a word
         while a > 0, a < at.location, !(p.text.character(at: a - 1) == 32 || p.text.character(at: a - 1) == 10) { a += 1 }
-        let line = String(p.words(a, at.location + at.length + 110).map { $0.isNewline || $0 == "\u{FFFC}" ? " " : $0 }), n = line as NSString
+        var b = min(p.text.length, at.location + at.length + 110)
+        while b < p.text.length, b > at.location + at.length + 80, !(p.text.character(at: b) == 32 || p.text.character(at: b) == 10) { b -= 1 }
+        let line = String(p.words(a, b).map { $0.isNewline || $0 == "\u{FFFC}" ? " " : $0 }), n = line as NSString
         var bold: [Range<Int>] = []
         for w in words {
             var from = 0

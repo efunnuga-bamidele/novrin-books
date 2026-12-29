@@ -92,6 +92,8 @@ public final class Flow: @unchecked Sendable {
             while k < d.pictures.count, d.pictures[k].at < b.b {
                 let p = d.pictures[k]
                 var w = Double(p.width), h = Double(p.height)
+                // It stands upright while the lines are turned
+                if isVertical { swap(&w, &h) }
                 // Small signs grow with the letters
                 if h <= 40, b.b - b.a > 1 { w *= em / 16; h *= em / 16 }
                 let most = (page ?? 1_200) * 0.94, m = min(1, room / w, most / h)
@@ -326,7 +328,11 @@ public final class Flow: @unchecked Sendable {
                 for r in CTLineGetGlyphRuns(z.line) as! [CTRun] {
                     let a = CTRunGetAttributes(r) as! [NSAttributedString.Key: Any], isLink = a[Self.field] != nil
                     c.setFillColor(isLink ? inks.link : inks.text)
+                    // Letters that stand upright in turned lines have a matrix of their own
+                    c.textMatrix = CTRunGetTextMatrix(r)
+                    c.textPosition = .zero
                     CTRunDraw(r, c, CFRange())
+                    c.textMatrix = .identity
                     c.textPosition = .zero
                     if isLink || a[Self.lineUnder] != nil || a[Self.lineThrough] != nil, CTRunGetGlyphCount(r) > 0 {
                         var from = CGPoint.zero

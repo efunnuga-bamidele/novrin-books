@@ -12,6 +12,9 @@ public struct Link: Codable, Hashable, Sendable {
     /// Inside the book. `end` is where the note it leads to ends.
     public var to: Place?, end: Int?, isNote: Bool?
     public var web: String?
+    /// A place on a sheet has no letters.
+    public init(to: Place?, web: String?) { (a, b, self.to, self.web) = (0, 0, to, web) }
+    init(a: Int, b: Int, to: Place? = nil, end: Int? = nil, isNote: Bool? = nil, web: String? = nil) { (self.a, self.b, self.to, self.end, self.isNote, self.web) = (a, b, to, end, isNote, web) }
 }
 public struct Picture: Codable, Hashable, Sendable { public var at: Int, name: String, width: Int, height: Int, alt: String }
 /// A paragraph. Lengths are in the size of the letters.
