@@ -63,6 +63,10 @@ if CommandLine.arguments.dropFirst().first == Reader.word { Reader.serve() }
     /// Files dropped on the icon, or opened with this app: added, and one alone is opened.
     func application(_ application: NSApplication, open urls: [URL]) { model.add(urls.filter(\.isFileURL), opens: true) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// A note that cannot be written keeps the app from quitting without a word.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { model.mayLeave() ? .terminateNow : .terminateCancel }
+    func applicationDidResignActive(_ notification: Notification) { model.reader?.aside(true) }
+    func applicationDidBecomeActive(_ notification: Notification) { model.reader?.aside(false) }
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
         #if DEBUG
@@ -85,9 +89,9 @@ if CommandLine.arguments.dropFirst().first == Reader.word { Reader.serve() }
             if m.reader?.isFixed == true { l.zoom = by == 0 ? 1 : min(Look.zooms.upperBound, max(Look.zooms.lowerBound, l.zoom + by * 0.25)) } else { l.size = by == 0 ? 18 : min(Look.sizes.upperBound, max(Look.sizes.lowerBound, l.size + by)) }
             m.set(look: l)
         } }
-        func go(_ s: Section) -> @MainActor () -> Void { free { if m.reader != nil { m.closeReader() }; m.section = s } }
+        func go(_ s: Section) -> @MainActor () -> Void { free { if m.reader != nil, !m.closeReader() { return }; m.section = s } }
         let file = holder("File", [
-            ActionItem("Add Books…", key: "o", run: free { if m.reader != nil { m.closeReader() }; m.pick() }), .separator(),
+            ActionItem("Add Books…", key: "o", run: free { if m.reader != nil, !m.closeReader() { return }; m.pick() }), .separator(),
             ActionItem("Export Highlights and Notes…", key: "e", run: free { if let r = m.reader { r.flushNote(); m.export(r.marks, isMarkdown: true) } else { m.section = .marks } }),
         ])
         let reading = holder("Book", [

@@ -24,7 +24,7 @@ enum Panel: String { case contents, marks, search }
     private(set) var place: Place
     private(set) var marks: [Mark]
     private(set) var back: [Place] = []
-    var panel: Panel?
+    var panel: Panel? { didSet { if oldValue == .marks, panel != .marks { flushNote() } } }
     var showsLook = false
     var card: Card?
     /// A picture seen large.
@@ -102,7 +102,10 @@ enum Panel: String { case contents, marks, search }
         if now != setup { flows = [:]; setup = now }
         card = nil
         let n = place.part
-        if isFixed { arrangeSheets(n) } else if let f = flow(n) {
+        if isFixed { arrangeSheets(n) } else if flow(n) == nil {
+            // Cannot happen with a checked form; if it does, the book goes on behind it
+            leaves = []; paper = area; see(n, form.head.parts[n].length)
+        } else if let f = flow(n) {
             if isVertical {
                 let p = f.pages[f.page(of: place.at)]
                 leaves = [Leaf(part: n, body: .text(f, p), frame: CGRect(x: side, y: edge, width: column, height: high))]
@@ -156,7 +159,7 @@ enum Panel: String { case contents, marks, search }
     }
     private func whereNext() -> Place? {
         if isFixed { let a = isWide ? place.part - place.part % 2 + 1 : place.part; return part(after: a, 1).map { Place($0, 0) } }
-        guard let f = flow(place.part) else { return nil }
+        guard let f = flow(place.part) else { return part(after: place.part, 1).map { Place($0, 0) } }
         if isPaged { let p = (isVertical ? f.page(of: place.at) : spread(f, place.at)) + columns; if p < f.pages.count { return Place(place.part, f.start(p)) } }
         return part(after: place.part, 1).map { Place($0, 0) }
     }
@@ -279,15 +282,24 @@ enum Panel: String { case contents, marks, search }
     private func read(counts: Bool = true) {
         let s = Date.now.timeIntervalSince(since)
         since = .now
-        guard s >= 3, s <= 300 else { return }
-        try? model.keeper.library.read(s, of: book.id)
-        guard counts, isPaged, !isFixed else { return }
+        guard s >= 3, !isAside else { return }
+        // Whoever looks at one page for longer may have gone away
+        try? model.keeper.library.read(min(s, 180), of: book.id)
+        guard s <= 300, counts, isPaged, !isFixed else { return }
         let n = form.position(seenEnd) - form.position(place), pace = Double(n) / s * 60
         guard n > 300, pace > 150, pace < 5_000 else { return }
         var h = model.habits
         h.pace = h.pace * 0.9 + pace * 0.1
         model.set(habits: h)
     }
+    /// Another app came in front, or this one again.
+    func aside(_ on: Bool) {
+        guard on != isAside else { return }
+        if on { read(counts: false) }
+        isAside = on
+        since = .now
+    }
+    @ObservationIgnored private var isAside = false
     private func finish() {
         guard isAtEnd, book.state != .finished else { return }
         book.state = .finished
@@ -381,7 +393,7 @@ enum Panel: String { case contents, marks, search }
     }
     func recolour(_ m: Mark, _ c: Colour) { change(m) { $0.colour = c } }
     func remove(_ m: Mark) {
-        if note?.id == m.id { flushNote(); note = nil }
+        if note?.id == m.id, !flushNote() { return }
         guard let last = marks.first(where: { $0.id == m.id }) else { return }
         do { try model.keeper.library.remove(mark: m.id) } catch { fail(error); return }
         marks.removeAll { $0.id == m.id }
@@ -414,18 +426,28 @@ enum Panel: String { case contents, marks, search }
     /// The note that is being written. Kept at every pause, and when it is left.
     private(set) var note: (id: Int64, text: String)?
     @ObservationIgnored private var noting: Task<Void, Never>?
-    func write(noteOf m: Mark) { flushNote(); note = (m.id, marks.first { $0.id == m.id }?.note ?? "") }
+    func write(noteOf m: Mark) { guard flushNote() else { return }; note = (m.id, marks.first { $0.id == m.id }?.note ?? "") }
     func type(_ t: String) {
         guard let n = note, n.text != t else { return }
         note = (n.id, t)
         noting?.cancel()
-        noting = Task { try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled { keepNote() } }
+        noting = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            // Until it is written, or left
+            while !Task.isCancelled, !keepNote() { try? await Task.sleep(for: .seconds(3)) }
+        }
     }
-    private func keepNote() {
-        guard let n = note, let m = marks.first(where: { $0.id == n.id }), m.note != n.text else { return }
-        change(m) { $0.note = n.text }
+    private func keepNote() -> Bool {
+        guard let n = note, let m = marks.first(where: { $0.id == n.id }), m.note != n.text else { return true }
+        return change(m) { $0.note = n.text } != nil
     }
-    func flushNote() { noting?.cancel(); noting = nil; keepNote(); note = nil }
+    /// False, and the note stays as it was typed, when it could not be written.
+    @discardableResult func flushNote() -> Bool {
+        guard keepNote() else { return false }
+        dropNote()
+        return true
+    }
+    func dropNote() { noting?.cancel(); noting = nil; note = nil }
 
     // MARK: Links and pictures
 
@@ -438,6 +460,8 @@ enum Panel: String { case contents, marks, search }
         }
         jump(to: p)
     }
+    /// An address as it is shown: signs that could hide or turn something are written as numbers.
+    static func shown(_ s: String) -> String { s.unicodeScalars.map { $0.isASCII && $0.value > 32 && $0.value != 127 ? String($0) : String($0).utf8.map { String(format: "%%%02X", $0) }.joined() }.joined() }
     func openWeb(_ s: String) { card = nil; if let u = URL(string: s), ["http", "https", "mailto"].contains(u.scheme?.lowercased() ?? "") { model.hand(u, false) } }
     @ObservationIgnored private let painter = DispatchQueue(label: "novrin.books.pictures", qos: .userInitiated)
     @ObservationIgnored private var pictures: [String: CGImage] = [:]

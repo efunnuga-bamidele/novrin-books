@@ -59,7 +59,8 @@ final class LeafView: NSView {
 
     func update() {
         guard let r = reader else { return }
-        if frame.size != r.paper { setFrameSize(r.paper) }
+        // A shorter paper moves the view under it; that is not the user scrolling
+        if frame.size != r.paper { isMoving = true; setFrameSize(r.paper); isMoving = false }
         if stands != r.stands, let clip = enclosingScrollView?.contentView {
             stands = r.stands
             isMoving = true

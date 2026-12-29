@@ -52,7 +52,7 @@ struct MarksPage: View {
                 RoundedRectangle(cornerRadius: 2).fill(m.colour.map { Color(nsColor: $0.paint) } ?? skin.faint).frame(width: 4)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack { Text(verbatim: m.isBookmark ? "Bookmark" + (m.chapter.isEmpty ? "" : " · " + m.chapter) : m.chapter).lineLimit(1); Spacer(); Text(verbatim: m.made.formatted(date: .abbreviated, time: .omitted)) }.font(.system(size: 11.5)).foregroundStyle(skin.soft)
-                    Text(verbatim: m.words.flat.isEmpty ? "Page \(m.part + 1)" : m.words.flat + (m.isBookmark ? " …" : "")).font(.system(size: 14, design: .serif)).lineLimit(m.isBookmark ? 1 : 12).multilineTextAlignment(.leading)
+                    Text(verbatim: m.words.flat.isEmpty ? "Page \(m.part &+ 1)" : m.words.flat + (m.isBookmark ? " …" : "")).font(.system(size: 14, design: .serif)).lineLimit(m.isBookmark ? 1 : 12).multilineTextAlignment(.leading)
                     if !m.note.isEmpty { Text(verbatim: m.note).font(.system(size: 13)).foregroundStyle(skin.soft).multilineTextAlignment(.leading) }
                 }
             }

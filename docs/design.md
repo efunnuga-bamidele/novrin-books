@@ -72,18 +72,18 @@ Vertical text (`writing-mode: vertical-rl`) is laid out in lines from top to bot
 
 ## The helper
 
-The app starts itself again with `--reader` inside `sandbox-exec`, as Novrin Photos does: no network, no writing, no other programs, no reading of `/Users`, `/Volumes`, `/Applications` or temporary folders. The app hands over the bytes of the book through a pipe. Three jobs: turn a book into its reading form with a small cover; make a picture into dots; draw a page of a PDF. Answers are checked before use: sizes, and every number in the reading form against the length of its text.
+The app starts itself again with `--reader` inside `sandbox-exec`, as Novrin Photos does: no network, no writing, no other programs, no reading of `/Users`, `/Volumes`, `/Applications` or temporary folders. The app hands over the bytes of the book through a pipe. Three jobs: turn a book into its reading form with a small cover; make a picture into dots; draw a page of a PDF. Answers are checked before use: sizes, and every number in every part of the reading form against the length of its text. Pictures and pages arrive as bare dots; the small cover as a JPEG that the helper drew.
 
 A book that ends the helper gets the reason beside its name in the list of what could not be added; the next one gets a new helper. When the helper cannot start, no book gets the blame.
 
 ## A place in a book
 
-`(part, position)`: the number of the part and the number of UTF-16 units in its text. It does not depend on font, size, window or columns. Long parts are cut at paragraphs into pieces of about 60,000 characters, so that layout never has more than that to do; a paragraph over 8,000 characters is cut at a space. In a PDF a part is a page.
+`(part, position)`: the number of the part and the number of UTF-16 units in its text. It does not depend on font, size, window or columns. Long parts are cut at paragraphs, and long tables between two rows, into pieces of about 60,000 characters, so that layout never has more than that to do; a paragraph over 8,000 characters is cut at a space. In a PDF a part is a page. The form of a PDF is made again with each version of macOS, because its text comes from there.
 
 A highlight keeps: part, start, end, **the words themselves**, 40 characters before and after, and a fingerprint of the text of its part. When a book is opened:
 
 1. Fingerprint equal and the words are there: it is exact.
-2. Otherwise (a later version of the app reads the book differently): the words are looked for in the whole book. One place, or one whose surroundings fit clearly better than all others, is taken.
+2. Otherwise (a later version of the app reads the book differently): the words are looked for in the whole book. A place is taken only when what stands around the words fits too, and clearly better than anywhere else. A single place with the same words is not enough.
 3. Otherwise it is listed under "place not found" with its words and note, drawn nowhere, and deleted only by the user.
 
 The place where the user reads is kept in the same way. It changes only when the user moves, not when the look changes: larger and smaller again leads to the same line.
@@ -100,17 +100,17 @@ Cache.noindex/     reading forms, covers, search index; can be made again
 ```
 
 - SQLite with a log and `synchronous=FULL`. Each step is whole or not there.
-- A safety copy is made at the start and at the end of each day of use, checked before it gets its name.
+- A safety copy is made at the start and the end of the app, and on each further day it stays open, checked before it gets its name.
 - Newer version: left as it is, and the app says so. Damaged: nothing is overwritten; the window offers the newest sound copy or an empty library, and keeps the damaged file. Files in `Books` stay, and books that no library knows can be added again.
 - Not encrypted by the app. The user's account and FileVault protect it.
 
 **Adding**: the file is read once, its SHA-256 tells whether it is there already. The copy is written under a temporary name, sent to the disk, and gets its name; only then the library has the book.
 
-**Removing**: a folder with the book, its notes as a readable file and as data goes to the Trash. Only then the rows and the copy go. Dropping that folder on the window brings the book back with its notes; right after removing there is Undo.
+**Removing**: a folder with the book, its notes as a readable file and as data goes to the Trash. Only then the rows and the copy go. Dropping that folder on the window brings the book back with its notes; what such a folder says is checked like any strange file. Right after removing there is Undo. It uses a copy in the folder `Undo`, because macOS may not let an app read the Trash again. That copy goes with the next removal and when the app starts or ends.
 
 ## Search
 
-Titles, authors, series and tags in memory. The text of all books in an index of SQLite (FTS5) with passages of 2,000 characters. All words must be in one passage; the last one may be the beginning of a word; words in quotation marks must stand together. Case and accents do not matter. Languages without spaces are indexed by single characters and compared again in the text.
+Titles, authors, series and tags in memory. The text of all books in an index of SQLite (FTS5) with passages of 2,000 characters. All words must be in one passage; the last one may be the beginning of a word; words in quotation marks must stand together. Case, accents, kinds of apostrophes, quotation marks and hyphens, line ends and the points of Hebrew and Arabic do not matter. Languages without spaces are indexed by single characters and compared again in the text.
 
 ## Reading aloud, time and goals
 
@@ -120,7 +120,7 @@ Time left in the chapter: characters to the next entry of the contents, by the p
 
 The dictionary is asked with `DCSCopyTextDefinition`, which only looks into the dictionaries on this Mac, and the answer is shown in a card of the app's own. The usual window of macOS was not taken, because it can also ask the web.
 
-Reading days: minutes while the reader is open, in front, and something moved in the last three minutes. A goal in minutes a day can be switched on; the page then shows how much of it is done, and nothing when it is not.
+Reading days: minutes while the reader is open and in front. One page counts for three minutes at most. A goal in minutes a day can be switched on; the page then shows how much of it is done, and nothing when it is not.
 
 ## Parts of the program
 
@@ -143,7 +143,7 @@ Four pages: Books, Highlights, Reading, Settings. An open book fills the whole w
 
 When scrolling, one part of the book is on the paper at a time, with "Go On" at its end. So the height is always known, and the place cannot drift.
 
-A note is written while it is typed, half a second after the last key, and at once when the book, the panel or the app closes.
+A note is written while it is typed, less than a second after the last key, and at once when the book, the panel or the app closes. When it cannot be written, it stays on the screen and is tried again every three seconds. Leaving the book or the app then asks: try again, copy the note and leave, or stay.
 
 Files opened with the app through Finder are added like dropped ones. The app names no file types, so macOS never makes it the standard app.
 

@@ -80,6 +80,7 @@ public final class Form: @unchecked Sendable {
         guard h.version == Self.version, !h.parts.isEmpty, h.parts.count <= 200_000, h.coverFrom >= 0, h.coverSize >= 0, h.coverSize <= room, h.coverFrom <= room - h.coverSize,
               h.parts.allSatisfy({ $0.from >= 0 && $0.size >= 0 && $0.size <= room && $0.from <= room - $0.size && $0.length >= 0 && $0.length <= Limits.letters && $0.print.count <= 64 }),
               h.contents.allSatisfy({ e in h.parts.indices.contains(e.place.part) && (0...h.parts[e.place.part].length).contains(e.place.at) && (0...20).contains(e.depth) }) else { throw bad }
+        guard ([h.title, h.language ?? "", h.series ?? "", h.publisher ?? "", h.year ?? ""] + h.authors + h.notices + h.contents.map(\.title)).allSatisfy({ $0.utf8.count <= 8_000 }), h.authors.count <= 1_000, h.number.map({ $0.isFinite && abs($0) < 1_000_000 }) ?? true else { throw bad }
         var s = [0]
         for p in h.parts { s.append(s[s.count - 1] + p.length) }
         guard s[s.count - 1] <= Limits.letters * 2 else { throw bad }
@@ -93,6 +94,8 @@ public final class Form: @unchecked Sendable {
         while a < b { let m = (a + b + 1) / 2; if starts[m] <= x { a = m } else { b = m - 1 } }
         return Place(a, x - starts[a])
     }
+    /// Reads every part once, so that a damaged one is noticed before the book is opened.
+    func check() throws(Trouble) { for n in head.parts.indices { _ = try part(n) } }
     var cover: Data? { head.coverSize > 0 ? data.subdata(in: body + head.coverFrom..<body + head.coverFrom + head.coverSize) : nil }
 
     /// The last few parts stay in memory.
@@ -165,6 +168,25 @@ public final class Part: @unchecked Sendable {
         let x = min(max(0, a), text.length), y = min(max(x, b), text.length)
         return text.substring(with: NSRange(location: x, length: y - x))
     }
+    /// The text for comparing: every sign at its own number, but one kind of apostrophe, quotation mark, hyphen and gap.
+    public var plain: NSString { turn.withLock { if let p = simpler { return p }; let p = made; simpler = p; return p } }
+    private let turn = NSLock()
+    private var simpler: NSString?
+    private var made: NSString {
+        var u = Array(data.text.utf16)
+        for k in u.indices where u[k] > 0x9F || u[k] == 10 { u[k] = Self.simple(u[k]) }
+        return u.withUnsafeBufferPointer { b in b.baseAddress.map { NSString(characters: $0, length: b.count) } ?? "" }
+    }
+    static func simple(_ c: UInt16) -> UInt16 {
+        switch c {
+        case 0x2018, 0x2019, 0x201B, 0x02BC, 0x2032: 39
+        case 0x201C, 0x201D, 0x201E, 0x201F: 34
+        case 0x2010, 0x2011: 45
+        case 10, 0xA0, 0x2028, 0x202F, 0x2009, 0x2002, 0x2003: 32
+        default: c
+        }
+    }
+    static func simple(_ s: String) -> String { String(decoding: s.utf16.map(simple), as: UTF16.self) }
     public func link(at n: Int) -> Link? { data.links.first { $0.a <= n && n < $0.b } }
     public func picture(at n: Int) -> Picture? { data.pictures.first { $0.at == n } }
 }

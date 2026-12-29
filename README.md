@@ -48,6 +48,7 @@ An e-book library and reader with highlights. Drop your books on the window, rea
 
 ## Limits
 
+- EPUBs that are folders, as Apple Books keeps some of them, are not read, only EPUB files.
 - Files up to 500 MB, 64 MB of text in a book, PDFs up to 20,000 pages.
 - A highlight lies within one chapter piece, or one page of a PDF.
 - When scrolling, a book moves one chapter piece at a time. Vertical text is always in pages.

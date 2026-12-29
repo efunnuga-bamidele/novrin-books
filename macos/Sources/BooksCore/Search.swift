@@ -26,7 +26,7 @@ public struct Question: Sendable, Equatable {
 
     public init(_ s: String) {
         var w: [String] = [], e: [String] = [], show: [String] = []
-        for (n, piece) in s.prefix(300).split(separator: "\"", omittingEmptySubsequences: false).enumerated() {
+        for (n, piece) in Part.simple(String(s.prefix(300))).split(separator: "\"", omittingEmptySubsequences: false).enumerated() {
             let isQuoted = n % 2 == 1, parts = piece.split(whereSeparator: \.isWhitespace).map(String.init)
             if isQuoted { let p = parts.joined(separator: " "); if !p.isEmpty { e.append(p); show.append(p) } }
             for p in parts {
@@ -39,9 +39,11 @@ public struct Question: Sendable, Equatable {
     }
     /// Languages without spaces are taken sign by sign.
     static func spaced(_ s: String) -> String {
-        guard s.utf16.contains(where: { $0 > 0xE00 }) else { return s }
+        guard s.utf16.contains(where: { $0 > 0x590 }) else { return s }
         var out = "", last = false
         for c in s.unicodeScalars {
+            // The points of Hebrew and Arabic are seldom typed
+            if (0x591...0x5BD).contains(c.value) || [0x5BF, 0x5C1, 0x5C2, 0x5C4, 0x5C5, 0x5C7, 0x640, 0x670].contains(c.value) || (0x64B...0x65F).contains(c.value) { continue }
             let isOne = (0x0E00...0x0EFF).contains(c.value) || (0x1000...0x109F).contains(c.value) || (0x1780...0x17FF).contains(c.value) || (0x2E80...0x9FFF).contains(c.value) || (0xAC00...0xD7AF).contains(c.value) || (0xF900...0xFAFF).contains(c.value) || (0x20000...0x3FFFF).contains(c.value)
             if isOne || last { out += " " }
             out.unicodeScalars.append(c)
@@ -49,13 +51,21 @@ public struct Question: Sendable, Equatable {
         }
         return out
     }
-    static func tokens(_ s: String) -> [String] { spaced(s).split { c in !c.unicodeScalars.contains { $0.properties.isAlphabetic || $0.properties.numericType != nil || $0.properties.generalCategory == .nonspacingMark } }.map(String.init).filter { !$0.isEmpty } }
+    /// Taken apart exactly as the index does it: letters, numbers and the marks that belong to them.
+    static func tokens(_ s: String) -> [String] {
+        spaced(s).unicodeScalars.split { c in
+            switch c.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber, .privateUse, .nonspacingMark, .spacingMark, .enclosingMark: false
+            default: true
+            }
+        }.map { String(String.UnicodeScalarView($0)) }
+    }
     static let options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
 }
 
 /// The text of all books, in an index that can be made again at any time.
 public final class Search: @unchecked Sendable {
-    private static let version: Int64 = 1
+    private static let version: Int64 = 2
     static let piece = 2_000, lap = 120
     private let file: URL
     private let turn = NSLock()
@@ -83,7 +93,7 @@ public final class Search: @unchecked Sendable {
         if try d.number("pragma user_version") != Self.version || d.string("pragma quick_check(1)") != "ok" {
             guard try d.number("select count(*) from sqlite_master") == 0 else { d.close(); throw Trouble.damaged }
             try d.whole {
-                try d.run("create virtual table words using fts5(t, content='', detail=none, tokenize='unicode61 remove_diacritics 2')")
+                try d.run("create virtual table words using fts5(t, content='', detail=none, tokenize=\"unicode61 remove_diacritics 2 categories 'L* N* Co M*'\")")
                 try d.run("create table pieces(id integer primary key, book integer not null, part integer not null, at integer not null)")
                 try d.run("create index pieces_book on pieces(book)")
                 try d.run("create table done(book integer primary key, sha text not null)")
@@ -104,7 +114,7 @@ public final class Search: @unchecked Sendable {
             var at = 0
             while at < all {
                 let end = min(all, at + Self.piece + Self.lap)
-                rows.append((n, at, Question.spaced(p.words(at, end))))
+                rows.append((n, at, Question.spaced(p.plain.substring(with: NSRange(location: at, length: end - at)))))
                 at += Self.piece
             }
         }
@@ -160,9 +170,9 @@ public final class Search: @unchecked Sendable {
         return out
     }
     private static func hit(_ q: Question, _ p: Part, _ r: NSRange, _ book: Int64) -> Hit? {
-        for e in q.exact where p.text.range(of: e, options: Question.options, range: r).location == NSNotFound { return nil }
+        for e in q.exact where p.plain.range(of: e, options: Question.options, range: r).location == NSNotFound { return nil }
         guard let f = q.shown.first else { return nil }
-        let at = p.text.range(of: q.exact.first ?? f, options: Question.options, range: r)
+        let at = p.plain.range(of: q.exact.first ?? f, options: Question.options, range: r)
         guard at.location != NSNotFound else { return nil }
         return show(p, at, q.shown, book)
     }
@@ -172,7 +182,7 @@ public final class Search: @unchecked Sendable {
         while a > 0, a < at.location, !(p.text.character(at: a - 1) == 32 || p.text.character(at: a - 1) == 10) { a += 1 }
         var b = min(p.text.length, at.location + at.length + 110)
         while b < p.text.length, b > at.location + at.length + 80, !(p.text.character(at: b) == 32 || p.text.character(at: b) == 10) { b -= 1 }
-        let line = String(p.words(a, b).map { $0.isNewline || $0 == "\u{FFFC}" ? " " : $0 }), n = line as NSString
+        let line = String(p.words(a, b).map { $0.isNewline || $0 == "\u{FFFC}" ? " " : $0 }), n = Part.simple(line) as NSString
         var bold: [Range<Int>] = []
         for w in words {
             var from = 0
@@ -188,7 +198,7 @@ public final class Search: @unchecked Sendable {
 
     /// Every place in one book where the words stand as they were typed.
     public static func inside(_ f: Form, _ words: String, most: Int = 2_000, isOver: () -> Bool = { false }) -> [Hit] {
-        let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let w = Part.simple(words).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !w.isEmpty else { return [] }
         var out: [Hit] = []
         for n in f.head.parts.indices {
@@ -196,7 +206,7 @@ public final class Search: @unchecked Sendable {
             guard let p = try? f.part(n) else { continue }
             var from = 0
             while from < p.text.length, out.count < most {
-                let r = p.text.range(of: w, options: Question.options, range: NSRange(location: from, length: p.text.length - from))
+                let r = p.plain.range(of: w, options: Question.options, range: NSRange(location: from, length: p.text.length - from))
                 guard r.location != NSNotFound, r.length > 0 else { break }
                 out.append(show(p, r, [w], 0))
                 from = r.location + r.length

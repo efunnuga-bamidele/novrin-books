@@ -18,8 +18,29 @@ public final class Keeper: @unchecked Sendable {
         var place: String?
         var marks: [Mark]
         var collections: [String]
+        /// The folder may come from anywhere: numbers and lengths that no library of ours would have are taken out.
+        var sound: Slip {
+            var s = self
+            func date(_ d: Date) -> Date { (0...Date.now.timeIntervalSince1970 + 86_400).contains(d.timeIntervalSince1970) ? d : .now }
+            s.book.title = book.title.tidy(1_000); s.book.author = book.author.tidy(1_000); s.book.series = book.series.tidy(1_000)
+            s.book.language = book.language.tidy(40); s.book.year = book.year.tidy(100)
+            s.book.number = book.number.flatMap { $0.isFinite && abs($0) < 1_000_000 ? $0 : nil }
+            s.book.tags = book.tags.prefix(100).map { $0.tidy(200) }.filter { !$0.isEmpty }
+            s.book.added = date(book.added); s.book.opened = book.opened.map(date); s.book.finished = book.finished.map(date)
+            s.place = place.flatMap { $0.utf8.count < 20_000 ? $0 : nil }
+            s.collections = collections.prefix(200).map { $0.tidy(200) }.filter { !$0.isEmpty }
+            s.marks = marks.prefix(200_000).map { m in
+                var n = m
+                if !(0..<200_000).contains(m.part) || m.start < 0 || m.end < m.start || m.end > Limits.letters { (n.part, n.start, n.end, n.print) = (0, 0, 0, "") }
+                n.words = String(m.words.prefix(1_000_000)); n.note = String(m.note.prefix(1_000_000)); n.chapter = m.chapter.tidy(300)
+                n.before = String(m.before.prefix(200)); n.after = String(m.after.prefix(200)); n.print = String(n.print.prefix(64))
+                n.made = date(m.made); n.changed = date(m.changed)
+                return n
+            }
+            return s
+        }
     }
-    static let slip = "novrin-book.json"
+    static let slip = "novrin-book.json", notes = "Highlights and notes.md"
 
     public let place: URL, library: Library, search: Search
     private let trash: any TrashCan
@@ -65,12 +86,13 @@ public final class Keeper: @unchecked Sendable {
         // What an ended app left half done
         for f in (try? FileManager.default.contentsOfDirectory(atPath: books.path)) ?? [] where f.hasPrefix(".part-") { try? FileManager.default.removeItem(at: books.appendingPathComponent(f)) }
         try? FileManager.default.removeItem(at: place.appendingPathComponent("Leaving"))
+        forget()
         try search.open()
     }
     public func replaceLibrary(with copy: String?) throws { try library.replace(with: copy); try open() }
     public func keepCopy(renews: Bool) throws { try library.keepCopy(renews: renews) }
     public func stop() {
-        if library.isOpen { try? library.keepCopy(renews: true) }
+        if library.isOpen { try? library.keepCopy(renews: true); forget() }
         adder.stop(); viewer.stop()
         search.stop(); search.close(); library.close()
         if lock >= 0 { Darwin.close(lock); lock = -1 }
@@ -135,12 +157,15 @@ public final class Keeper: @unchecked Sendable {
         for u in urls {
             var isFolder: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isFolder), isFolder.boolValue else { out.append(u); continue }
-            if Library.exists(u.appendingPathComponent(slip)) { out.append(u); continue }
+            // An EPUB that is a folder is one book, and named as such
+            func isBook(_ x: URL) -> Bool { Library.exists(x.appendingPathComponent(slip)) || ["epub", "ibooks"].contains(x.pathExtension.lowercased()) }
+            if isBook(u) { out.append(u); continue }
             var seen = 0
             let e = FileManager.default.enumerator(at: u, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
             while let x = e?.nextObject() as? URL, seen < 200_000, out.count < 20_000 {
                 seen += 1
-                if Library.exists(x.appendingPathComponent(slip)) { out.append(x); e?.skipDescendants(); continue }
+                var isInner: ObjCBool = false
+                if (try? x.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true, FileManager.default.fileExists(atPath: x.path, isDirectory: &isInner), isInner.boolValue, isBook(x) { out.append(x); e?.skipDescendants(); continue }
                 if Convert.endings.contains(x.pathExtension.lowercased()), (try? x.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { out.append(x) }
             }
         }
@@ -159,11 +184,14 @@ public final class Keeper: @unchecked Sendable {
         if var b = try library.book(sha: sha) {
             // Its copy may be gone; now it is there again
             if (try? original(b)) == nil { b.file = try keep(d, sha, name); try library.update(b) }
+            // A book that was not opened yet also gets the place where the user read
+            if let slip, b.opened == nil, b.state == .new, let p = slip.place.flatMap({ try? JSONDecoder().decode(Mark.self, from: Data($0.utf8)) }) { try library.setReading(b.id, p, done: slip.book.done.isFinite ? min(1, max(0, slip.book.done)) : 0, state: slip.book.state, finished: slip.book.finished) }
             if let slip { let n = try carry(slip, into: b); return .back(try library.book(b.id) ?? b, marks: n) }
             return .there(b)
         }
         let form = try adder.form(d, name: name), f = try Form(form), h = f.head
-        try Self.write(form, to: forms.appendingPathComponent(sha + ".form"), isKept: false)
+        try f.check()
+        try Self.write(form, to: cached(sha, h.kind), isKept: false)
         if let c = f.cover { try Self.write(c, to: covers.appendingPathComponent(sha + ".jpg"), isKept: false) }
         let file = try keep(d, sha, name)
         var b = Book(sha: sha, file: file, kind: h.kind, title: h.title)
@@ -233,11 +261,15 @@ public final class Keeper: @unchecked Sendable {
 
     // MARK: Reading
 
+    /// The text of a PDF comes from macOS and may differ in its next version, while the boxes of the letters are always asked for anew. So its form belongs to one version.
+    private static let system = { let v = ProcessInfo.processInfo.operatingSystemVersion; return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)" }()
+    private func cached(_ sha: String, _ kind: BookKind) -> URL { forms.appendingPathComponent(sha + (kind == .pdf ? " \(Self.system)" : "") + ".form") }
     /// The reading form, from the cache or made again.
     public func form(_ b: Book) throws -> Form {
-        let u = forms.appendingPathComponent(b.sha + ".form")
-        if let d = try? Data(contentsOf: u, options: .mappedIfSafe), let f = try? Form(d) { return f }
+        let u = cached(b.sha, b.kind)
+        if let d = try? Data(contentsOf: u, options: .mappedIfSafe), let f = try? Form(d), (try? f.check()) != nil { return f }
         let d = try viewer.form(original(b), name: b.file), f = try Form(d)
+        try f.check()
         try? Self.write(d, to: u, isKept: false)
         if let c = f.cover { try? Self.write(c, to: covers.appendingPathComponent(b.sha + ".jpg"), isKept: false) }
         return f
@@ -274,7 +306,7 @@ public final class Keeper: @unchecked Sendable {
         for (id, n, pieces) in try search.find(q) {
             if out.count >= most { break }
             if isOver() { throw CancellationError() }
-            guard let b = all[id], let d = try? Data(contentsOf: forms.appendingPathComponent(b.sha + ".form"), options: .mappedIfSafe), let f = try? Form(d) else { continue }
+            guard let b = all[id], let d = try? Data(contentsOf: cached(b.sha, b.kind), options: .mappedIfSafe), let f = try? Form(d) else { continue }
             let h = Search.hits(q, in: f, book: id, pieces: pieces, most: 3)
             if !h.isEmpty { out.append(Found(book: id, count: q.exact.isEmpty ? n : h.count, hits: h)) }
         }
@@ -283,35 +315,52 @@ public final class Keeper: @unchecked Sendable {
 
     // MARK: Removing
 
+    /// When a PDF cannot be asked, its text is taken as not to be copied.
+    public func mayCopy(_ b: Book) -> Bool { (try? form(b).head.mayCopy) ?? (b.kind != .pdf) }
+    private var kept: URL { place.appendingPathComponent("Undo", isDirectory: true) }
+    /// Copies of books on their way to the Trash, for Undo: macOS may not let an app read the Trash again. They go with the next removal, and when the app starts or ends.
+    public func forget() { try? FileManager.default.removeItem(at: kept) }
     /// The book and its notes go into the Trash, in one folder that can come back. Nothing is taken out of the library before that worked.
-    public func remove(_ b: Book) throws -> URL? {
-        let marks = try library.marks(b.id), now = try library.book(b.id) ?? b
+    public func remove(_ b: Book, keepsSpare: Bool = false) throws -> URL? {
+        let marks = try library.marks(b.id)
+        var now = try library.book(b.id) ?? b
         let place = try library.reading(b.id).flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
+        // Its own name could be that of the notes or the slip beside it
+        let isTaken = [Self.slip, Self.notes].contains { $0.caseInsensitiveCompare(b.file) == .orderedSame }
+        if isTaken { now.file = "Book " + b.file }
         let s = Slip(book: now, place: place, marks: marks, collections: try library.collections().filter { $0.books.contains(b.id) }.map(\.name))
         var name = b.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").tidy(80)
         while name.hasPrefix(".") { name.removeFirst() }
+        while name.utf8.count > 200 { name.removeLast() }
         let box = self.place.appendingPathComponent("Leaving", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true), out = box.appendingPathComponent(name.isEmpty ? "Book" : name, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: box) }
         try Self.folder(out)
         let from = file(b)
-        if let from { try FileManager.default.copyItem(at: from, to: out.appendingPathComponent(b.file)) }
+        if let from { try FileManager.default.copyItem(at: from, to: out.appendingPathComponent(now.file)) }
         try Self.write(JSONEncoder().encode(s), to: out.appendingPathComponent(Self.slip), isKept: true)
-        if !marks.isEmpty { try Self.write(Data(Export.markdown([.init(book: b, marks: marks, mayCopy: (try? form(b).head.mayCopy) ?? true)]).utf8), to: out.appendingPathComponent("Highlights and notes.md"), isKept: true) }
+        if !marks.isEmpty { try Self.write(Data(Export.markdown([.init(book: b, marks: marks, mayCopy: mayCopy(b))]).utf8), to: out.appendingPathComponent(Self.notes), isKept: true) }
+        let spare = kept.appendingPathComponent(UUID().uuidString, isDirectory: true).appendingPathComponent(out.lastPathComponent, isDirectory: true)
+        // On the usual disks this takes no room; without it the removal still works
+        let isSpare = keepsSpare && (try? Self.folder(spare.deletingLastPathComponent())) != nil && (try? FileManager.default.copyItem(at: out, to: spare)) != nil
         let gone = try trash.put(out)
         guard !Library.exists(out) else { throw Trouble("The book could not be put into the Trash. It is still here.") }
         try library.remove(b.id)
         try? search.remove(b.id)
         if let from { try? FileManager.default.removeItem(at: from.deletingLastPathComponent()) }
-        unlink(forms.appendingPathComponent(b.sha + ".form").path)
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: forms.path)) ?? [] where f.hasPrefix(b.sha) { unlink(forms.appendingPathComponent(f).path) }
         unlink(covers.appendingPathComponent(b.sha + ".jpg").path)
         turn.withLock { if opened?.sha == b.sha { opened = nil } }
-        return gone
+        return isSpare ? spare : gone
     }
     /// A folder that came from the Trash.
     private func putBack(_ u: URL) throws -> Added {
-        guard let s = try? JSONDecoder().decode(Slip.self, from: Self.read(u.appendingPathComponent(Self.slip), most: 100 << 20)), s.version == 1 else { throw Trouble("This folder is not a book from Novrin Books.") }
+        if ["epub", "ibooks"].contains(u.pathExtension.lowercased()), !Library.exists(u.appendingPathComponent(Self.slip)) { throw Trouble("This EPUB is a folder, as Apple Books keeps some of them, and not a file. Novrin Books reads only EPUB files.") }
+        guard let raw = try? JSONDecoder().decode(Slip.self, from: Self.read(u.appendingPathComponent(Self.slip), most: 100 << 20)), raw.version == 1 else { throw Trouble("This folder is not a book from Novrin Books.") }
+        let s = raw.sound
         guard !s.book.file.contains("/"), !s.book.file.hasPrefix(".") else { throw Trouble("The folder is damaged.") }
         let f = u.appendingPathComponent(s.book.file)
+        // A link would lead out of the folder
+        if (try? FileManager.default.attributesOfItem(atPath: f.path))?[.type] as? FileAttributeType == .typeSymbolicLink { throw Trouble("The folder is damaged.") }
         guard Library.exists(f) else {
             if let b = try library.book(sha: s.book.sha) { return .back(b, marks: try carry(s, into: b)) }
             throw Trouble("The file of the book is not in this folder. Its notes can be read in “Highlights and notes.md”. Add the book first, then this folder once more.")

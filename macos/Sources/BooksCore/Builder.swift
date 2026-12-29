@@ -157,7 +157,7 @@ final class Builder {
         if frame.isRTL ?? Self.isRTL(u[s..<e]) { b.isRTL = true }
         if goesOn { b.goesOn = true; goesOn = false } else { b.marker = marker; if breaks { b.breaks = true } }
         marker = nil; breaks = false
-        if tables == 1, !isFlat, stack.contains(where: \.isCell) { b.cell = .init(row: row, column: column, columns: 1, wide: 1); rowBlocks += 1; if rowBlocks > 60 || e - rowStart > Limits.paragraph { flatten() } }
+        if tables == 1, !isFlat, stack.contains(where: \.isCell), stack.contains(where: \.isRow), column >= 0 { b.cell = .init(row: row, column: column, columns: 1, wide: 1); rowBlocks += 1; if rowBlocks > 60 || e - rowStart > Limits.paragraph { flatten() } }
         if isFlat { b.cell = nil }
         part.blocks.append(b)
         if let h = b.heading, h <= 3, b.goesOn == nil, headings.count < 5_000 { headings.append(Entry(title: String(decoding: u[s..<e], as: UTF16.self).tidy(120), depth: h - 1, place: Place(parts.count, s))) }
@@ -185,7 +185,10 @@ final class Builder {
         // `<p>` ends a paragraph, `<li>` an item, and so on
         switch name {
         case "li": try closeUntil("li", stops: ["ul", "ol", "menu"])
-        case "td", "th": try closeUntil("td", stops: ["tr", "table"]); try closeUntil("th", stops: ["tr", "table"])
+        case "td", "th":
+            try closeUntil("td", stops: ["tr", "table"]); try closeUntil("th", stops: ["tr", "table"])
+            // A field without a row gets one, as in every browser
+            if tables == 1, let t = stack.lastIndex(where: \.isTable), !stack[t...].contains(where: \.isRow), stack.count < Limits.depth - 2 { try open("tr", [:], isEmpty: false) }
         case "tr": try closeUntil("tr", stops: ["table"])
         case "dt", "dd": try closeUntil("dt", stops: ["dl"]); try closeUntil("dd", stops: ["dl"])
         default: break
@@ -312,6 +315,8 @@ final class Builder {
             if !isFlat, (2...8).contains(n) { for k in rowFirst..<part.blocks.count where part.blocks[k].cell != nil { part.blocks[k].cell?.columns = n } } else if rowFirst <= part.blocks.count { for k in rowFirst..<part.blocks.count { part.blocks[k].cell = nil } }
         }
         stack.removeLast()
+        // A long table is cut between two rows
+        if f.isRow, tables == 1, u.count >= Limits.part { cut() }
         if f.isTable { tables = max(0, tables - 1); if tables == 0, u.count >= Limits.part { cut() } }
     }
 

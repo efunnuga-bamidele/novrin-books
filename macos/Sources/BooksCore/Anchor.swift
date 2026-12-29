@@ -69,10 +69,10 @@ public enum Anchor {
                 from = r.location + 1
             }
         }
-        // The only one, or one whose surroundings fit clearly better. A single short word needs its surroundings too
+        // The words alone are not enough, however few places they have: the same phrase may stand somewhere else while its own place now reads differently
         guard let b = best, hits < 5_000 else { return out }
         let room = m.before.utf16.count + m.after.utf16.count
-        let isSure = hits == 1 ? want.length >= 12 || b.score >= min(room, 12) : b.score >= min(room, 16) && b.score >= second + 8
+        let isSure = hits == 1 ? want.length >= 200 || b.score >= min(room, 12) : b.score >= min(room, 16) && b.score >= second + 8
         guard isSure else { return out }
         (out.part, out.start, out.end, out.print, out.isFound) = (b.part, b.at, m.isBookmark ? b.at : b.at + want.length, b.print, true)
         return out

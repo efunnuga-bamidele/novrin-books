@@ -55,7 +55,7 @@ private struct InfoSheet: View {
                 model.sheet = nil
             }
         }
-        .frame(width: 440).onAppear { (title, author, series, year) = (b.title, b.author, b.series, b.year); number = b.number.map { $0 == $0.rounded() ? "\(Int($0))" : "\($0)" } ?? ""; tags = b.tags.joined(separator: ", ") }
+        .frame(width: 440).onAppear { (title, author, series, year) = (b.title, b.author, b.series, b.year); number = b.number.map { $0 == $0.rounded() && abs($0) < 1e9 ? "\(Int($0))" : "\($0)" } ?? ""; tags = b.tags.joined(separator: ", ") }
     }
 }
 private struct TagSheet: View {

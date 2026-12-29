@@ -188,7 +188,9 @@ private struct CardView: View {
         case .web(let u, _):
             VStack(alignment: .leading, spacing: 10) {
                 Text("Open this address in your browser?").font(.system(size: 13.5, weight: .semibold))
-                Text(verbatim: String(u.prefix(600))).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                // All of it, with every unusual sign written out
+                let all = ReaderModel.shown(u), box = Text(verbatim: all).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                if all.count > 400 { ScrollView { box }.frame(width: 350, height: 150) } else { box }
                 Text("Novrin Books itself never goes online.").font(.system(size: 12)).foregroundStyle(t.soft)
                 HStack { Button("Open in Browser") { r.openWeb(u) }.buttonStyle(SoftButton(isMain: true)); Button("Cancel") { r.card = nil }.buttonStyle(SoftButton()) }
             }
@@ -260,7 +262,7 @@ private struct MarksPanel: View {
     @Environment(\.tint) private var t
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHead("Highlights and Notes") { r.flushNote(); r.panel = nil }
+            PanelHead("Highlights and Notes") { if r.flushNote() { r.panel = nil } }
             if r.marks.isEmpty { Text("Select words on the page to highlight them or to write a note. The ribbon at the top right sets a bookmark.").font(.system(size: 13)).foregroundStyle(t.soft).fixedSize(horizontal: false, vertical: true).padding(18) }
             ScrollViewReader { s in
                 ScrollView {
@@ -292,7 +294,7 @@ private struct MarkRow: View {
                     if let c = m.colour { RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: c.paint)).frame(width: 4) } else { Image(systemName: "bookmark.fill").font(.system(size: 11)).foregroundStyle(t.link).padding(.top, 2) }
                     VStack(alignment: .leading, spacing: 3) {
                         if !m.chapter.isEmpty { Text(verbatim: m.chapter).font(.system(size: 11)).foregroundStyle(t.soft).lineLimit(1) }
-                        Text(verbatim: words.isEmpty ? "Page \(m.part + 1)" : words).font(.system(size: 13)).lineLimit(m.isBookmark ? 2 : 6).multilineTextAlignment(.leading)
+                        Text(verbatim: words.isEmpty ? "Page \(m.part &+ 1)" : words).font(.system(size: 13)).lineLimit(m.isBookmark ? 2 : 6).multilineTextAlignment(.leading)
                         if !m.isFound { Text("Its place could not be found again in this form of the book. Words and note are kept.").font(.system(size: 11.5)).foregroundStyle(t.soft).fixedSize(horizontal: false, vertical: true) }
                     }
                 }

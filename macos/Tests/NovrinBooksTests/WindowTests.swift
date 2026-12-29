@@ -156,6 +156,55 @@ private func bookmark(_ m: Mark) -> String { "\(m.part) \(m.start) \(m.end) \(m.
         s.highlight(.green)
         #expect(s.marks.count == 2 && s.marks.contains { $0.colour == .green && $0.words == "old spoons" })
     }
+    @Test func aNoteThatCannotBeWrittenIsNotThrownAway() async throws {
+        let d = try await Desk(), b = try await d.add("a.epub", Samples.story()), r = try await d.open(b)
+        try d.drag(r, "yellow coat")
+        let m = try #require(r.highlight(.blue))
+        try d.drag(r, "old spoons")
+        let n = try #require(r.highlight(.pink))
+        r.panel = .marks
+        r.write(noteOf: m); r.type("A long thought.")
+        // Nothing can be written any more
+        d.keeper.library.close()
+        var asked = 0
+        d.m.asksAboutNote = { t in asked += 1; #expect(t == "A long thought."); return .stay }
+        #expect(!r.flushNote() && r.note?.text == "A long thought.")
+        r.write(noteOf: n); #expect(r.note?.id == m.id)
+        r.panel = nil; #expect(r.note?.text == "A long thought.")
+        #expect(!d.m.closeReader() && d.m.reader === r && asked == 1 && r.panel == .marks)
+        // The disk is there again: the text goes in without another key
+        try d.keeper.library.open()
+        try await d.wait("for the note") { (try? d.keeper.library.marks(b.id).first { $0.id == m.id }?.note) == "A long thought." }
+        r.type("Another."); d.keeper.library.close()
+        let p = NSPasteboard(name: .init("novrin-books-test-\(UUID().uuidString)")); defer { p.releaseGlobally() }
+        d.m.board = p
+        d.m.asksAboutNote = { _ in .copy }
+        #expect(d.m.closeReader() && d.m.reader == nil && p.string(forType: .string) == "Another.")
+    }
+    /// With the view that watches the scrolling, as in the window.
+    @Test func aShorterPaperDoesNotMoveThePlace() async throws {
+        let d = try await Desk(), b = try await d.add("a.txt", Samples.long(60_000, hasChapters: false)), r = try await d.open(b) { $0.scrolls = true; $0.size = 30 }
+        let watch = LeafArea.Watch()
+        watch.view = d.leaf
+        d.scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(watch, selector: #selector(LeafArea.Watch.moved), name: NSView.boundsDidChangeNotification, object: d.scroll.contentView)
+        defer { NotificationCenter.default.removeObserver(watch) }
+        r.jump(to: Place(0, r.form.head.parts[0].length - 300)); d.leaf.update()
+        let p = r.place
+        for s in [12.0, 40, 16, 33, 18] { d.look { $0.size = s }; d.scroll.layoutSubtreeIfNeeded(); #expect(r.place == p, "\(s)") }
+        d.scroll.contentView.scroll(to: NSPoint(x: 0, y: 900)); #expect(r.place != p, "the watch works")
+    }
+    @Test func aBookOnItsWayOutIsNotOpened() async throws {
+        let d = try await Desk(), b = try await d.add("b.txt", Data("Some words.".utf8))
+        d.m.remove([b.id])
+        d.m.open(b.id)
+        #expect(d.m.opening == nil)
+        try await d.wait { d.m.books.isEmpty }
+        #expect(d.m.reader == nil)
+    }
+    @Test func anAddressHidesNothing() {
+        #expect(ReaderModel.shown("https://a.org/\u{202E}gpj.exe") == "https://a.org/%E2%80%AEgpj.exe" && ReaderModel.shown("https://a.org/x?y=1").hasSuffix("x?y=1"))
+    }
     @Test func aBookmarkComesAndGoes() async throws {
         let d = try await Desk(), b = try await d.add("a.epub", Samples.story()), r = try await d.open(b)
         r.next(); r.next()

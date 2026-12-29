@@ -91,7 +91,18 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
             orphans = (try? await apart { k.orphans() }) ?? []
             await index()
         }
+        guard days24 == nil else { return }
+        // An app that stays open for days makes its copy too
+        days24 = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1_800))
+                guard let self else { return }
+                do { try await apart { try k.keepCopy(renews: false) } } catch { if !isOver { messages.append("Today’s safety copy of the library could not be made: \(error.localizedDescription)") } }
+            }
+        }
     }
+    @ObservationIgnored private var days24: Task<Void, Never>?
+    @ObservationIgnored private var isOver = false
     /// Books whose text cannot be searched yet.
     private func index() async {
         let k = keeper
@@ -101,7 +112,7 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
         indexing = 0
         if !question.isEmpty { ask() }
     }
-    func stop() { reader?.close(); keeper.stop() }
+    func stop() { isOver = true; days24?.cancel(); reader?.close(); keeper.stop() }
 
     /// Does something with the library, says what went wrong, and looks at it again.
     @discardableResult func act(_ body: (Library) throws -> Void) -> Bool {
@@ -266,11 +277,15 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
     /// How many of a book's own notes go with it.
     func remove(_ ids: [Int64]) {
         sheet = nil
-        let k = keeper, all = ids.compactMap(book)
+        let k = keeper, all = ids.compactMap(book).filter { !leaving.contains($0.id) && $0.id != opening && $0.id != reader?.book.id }
+        leaving.formUnion(all.map(\.id))
+        undo = nil
         Task {
+            defer { leaving.subtract(all.map(\.id)) }
+            try? await apart { k.forget() }
             var gone: [URL] = [], names: [String] = []
             for b in all {
-                do { if let u = try await apart({ try k.remove(b) }) { gone.append(u) }; names.append(b.title) } catch { messages.append("“\(b.title)” is still here: \(error.localizedDescription)") }
+                do { if let u = try await apart({ try k.remove(b, keepsSpare: true) }) { gone.append(u) }; names.append(b.title) } catch { messages.append("“\(b.title)” is still here: \(error.localizedDescription)") }
             }
             refresh()
             guard !gone.isEmpty else { return }
@@ -297,9 +312,9 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
     // MARK: The open book
 
     func open(_ id: Int64, at place: Place? = nil, length: Int = 0, mark: Int64? = nil) {
-        guard isOpen, opening == nil, let b = book(id) else { return }
+        guard isOpen, opening == nil, !leaving.contains(id), let b = book(id) else { return }
         if let r = reader, r.book.id == id { if let place { r.jump(to: place, show: length) }; return }
-        if reader != nil { closeReader() }
+        if reader != nil, !closeReader() { return }
         opening = id
         let k = keeper
         Task {
@@ -322,7 +337,37 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
             } catch { opening = nil; messages.append("“\(b.title)” cannot be opened. \(error.localizedDescription)") }
         }
     }
-    func closeReader() { reader?.close(); reader = nil; refresh() }
+    /// What to do with a note that cannot be written; the tests answer themselves.
+    enum Stuck { case again, copy, stay }
+    @ObservationIgnored var asksAboutNote: @MainActor (String) -> Stuck = { _ in
+        let a = NSAlert()
+        a.messageText = "Your note could not be saved"
+        a.informativeText = "The disk may be full, or the library cannot be reached. The note is still here as long as this book stays open."
+        for t in ["Try Again", "Copy the Note and Leave", "Stay Here"] { a.addButton(withTitle: t) }
+        return switch a.runModal() { case .alertFirstButtonReturn: .again; case .alertSecondButtonReturn: .copy; default: .stay }
+    }
+    @ObservationIgnored var board = NSPasteboard.general
+    /// False when a note could not be written and the user wants to stay with it.
+    func mayLeave() -> Bool {
+        guard let r = reader else { return true }
+        while !r.flushNote() {
+            let t = r.note?.text ?? ""
+            switch asksAboutNote(t) {
+            case .again: continue
+            case .copy: board.clearContents(); board.setString(t, forType: .string); r.dropNote(); return true
+            case .stay: r.panel = .marks; return false
+            }
+        }
+        return true
+    }
+    @discardableResult func closeReader() -> Bool {
+        guard mayLeave() else { return false }
+        reader?.close(); reader = nil
+        refresh()
+        return true
+    }
+    /// Books on their way to the Trash; they are not opened, so that nothing new is marked in them.
+    @ObservationIgnored private var leaving: Set<Int64> = []
 
     // MARK: Export
 
@@ -337,7 +382,7 @@ struct Refusal: Identifiable, Equatable { let id = UUID(); let name: String, rea
         Task {
             do {
                 try await apart {
-                    let items = some.map { Export.Item(book: $0.0, marks: $0.1, mayCopy: (try? k.form($0.0).head.mayCopy) ?? true) }
+                    let items = some.map { Export.Item(book: $0.0, marks: $0.1, mayCopy: k.mayCopy($0.0)) }
                     try Data((isMarkdown ? Export.markdown(items) : Export.text(items)).utf8).write(to: u, options: .atomic)
                 }
             } catch { messages.append("The file could not be written: \(error.localizedDescription)") }

@@ -76,6 +76,8 @@ public final class ReaderHost: @unchecked Sendable {
     /// The PDF the helper has open.
     private var kept: String?
     private let stopping = Flag()
+    /// It has answered once.
+    private let hasWorked = Flag()
     public private(set) var starts = 0
 
     public init(program: URL, patience: Patience = Patience()) { (self.program, self.patience) = (program, patience) }
@@ -159,8 +161,10 @@ public final class ReaderHost: @unchecked Sendable {
                 while true {
                     if stopping.isSet { throw CancellationError() }
                     var p = pollfd(fd: f, events: Int16(e), revents: 0)
-                    if poll(&p, 1, 50) > 0 { return }
+                    let n = poll(&p, 1, 50)
+                    // Also when it answers, but only drop by drop
                     if ProcessInfo.processInfo.systemUptime - begin > whole { throw Fall.slow }
+                    if n > 0 { return }
                     if memory() > patience.memory { throw Fall.memory }
                 }
             }
@@ -193,7 +197,7 @@ public final class ReaderHost: @unchecked Sendable {
                 switch h[0] {
                 case Wire.trouble: isDone = true; throw Trouble(String(decoding: d, as: UTF8.self).tidy())
                 case Wire.notReady: throw Fall.forgot
-                case Wire.end: isDone = true; if o.job == .page { kept = o.key }; return d
+                case Wire.end: isDone = true; hasWorked.set(true); if o.job == .page { kept = o.key }; return d
                 default: throw Fall.crashed
                 }
             } catch let f as Fall {
@@ -208,6 +212,8 @@ public final class ReaderHost: @unchecked Sendable {
 
     /// A book to its reading form, checked.
     public func form(_ d: Data, name: String) throws -> Data {
+        // Before a first book is blamed, the helper must have shown that it works at all
+        if !hasWorked.isSet { do { _ = try run(.init(job: .form, name: "a.txt"), Data("a".utf8), whole: patience.form, most: 1 << 20) } catch is CancellationError { throw CancellationError() } catch { if !hasWorked.isSet { throw NoHelper() } } }
         let out = try run(.init(job: .form, name: name), d, whole: d.prefix(1_024).range(of: Data("%PDF-".utf8)) != nil ? patience.sheets : patience.form, most: 1 << 30)
         _ = try Form(out)
         return out

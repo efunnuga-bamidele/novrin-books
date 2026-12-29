@@ -180,8 +180,10 @@ public final class Library: @unchecked Sendable {
             if let c = copy { guard !c.contains("/"), Self.check(copies.appendingPathComponent(c)) == nil else { throw Trouble("This safety copy cannot be used.") } }
             let aside = place.appendingPathComponent("Set aside \(Self.day()) \(UUID().uuidString.prefix(4))", isDirectory: true)
             try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            // The log first: without it the file beside it is not whole
-            for end in ["-wal", "-shm", ""] { let a = place.appendingPathComponent("library.sqlite" + end); if Self.exists(a), Darwin.rename(a.path, aside.appendingPathComponent("library.sqlite" + end).path) != 0 { throw Trouble.system() } }
+            // First all of it is there twice, and only then it goes here: the file and its log are one library, also when the app ends in between
+            let ends = ["", "-wal", "-shm"]
+            for end in ends { let a = place.appendingPathComponent("library.sqlite" + end); if Self.exists(a) { try FileManager.default.copyItem(at: a, to: aside.appendingPathComponent("library.sqlite" + end)) } }
+            for end in ends { let a = place.appendingPathComponent("library.sqlite" + end); if Self.exists(a), unlink(a.path) != 0 { throw Trouble.system() } }
             if let c = copy {
                 let part = place.appendingPathComponent(".part-\(UUID().uuidString)")
                 try FileManager.default.copyItem(at: copies.appendingPathComponent(c), to: part)
