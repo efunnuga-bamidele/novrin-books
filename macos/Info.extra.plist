@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- No file types on purpose: the app must not become the one that opens books, PDFs or texts. -->
+<plist version="1.0">
+<dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>To read the books you add from the Desktop. The files there are not changed.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>To read the books you add from Documents. The files there are not changed.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>To read the books you add from Downloads. The files there are not changed.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>To read the books you add from this disk. The files there are not changed.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>To read the books you add from this server. The files there are not changed.</string>
+</dict>
+</plist>

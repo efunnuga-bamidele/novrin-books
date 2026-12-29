@@ -118,6 +118,8 @@ The voices are those of macOS, spoken sentence by sentence, with the sentence ma
 
 Time left in the chapter: characters to the next entry of the contents, by the pace at which this reader turned pages lately (at first 1,100 characters a minute). Turns under 3 s and over 5 min do not count.
 
+The dictionary is asked with `DCSCopyTextDefinition`, which only looks into the dictionaries on this Mac, and the answer is shown in a card of the app's own. The usual window of macOS was not taken, because it can also ask the web.
+
 Reading days: minutes while the reader is open, in front, and something moved in the last three minutes. A goal in minutes a day can be switched on; the page then shows how much of it is done, and nothing when it is not.
 
 ## Parts of the program
@@ -134,6 +136,34 @@ Reading days: minutes while the reader is open, in front, and something moved in
 | `Samples` | invented books, good and hostile |
 
 The markup reader is our own: one pass, no recursion, no document types, no entities but the fixed list of HTML. So "a billion laughs" and files from outside do not exist for it.
+
+## The window
+
+Four pages: Books, Highlights, Reading, Settings. An open book fills the whole window, with a bar above and below in the colour of the paper. The page is one view of our own that draws the lines, takes mouse and keys, and is read by VoiceOver as text with links. The keys belong to it when a book opens and when a panel, a card or a note is put away.
+
+When scrolling, one part of the book is on the paper at a time, with "Go On" at its end. So the height is always known, and the place cannot drift.
+
+A note is written while it is typed, half a second after the last key, and at once when the book, the panel or the app closes.
+
+Files opened with the app through Finder are added like dropped ones. The app names no file types, so macOS never makes it the standard app.
+
+## Measured
+
+On an M1 Max, debug build, while other work ran on the Mac, with invented books. `NOVRIN_MEASURE=1 swift test --filter Measure`.
+
+| What | Time |
+|---|---|
+| Adding 2,000 books, index included | 28 to 31 s, about 15 ms each |
+| First picture of the shelf with 2,000 books | 96 ms |
+| Jumping about in that shelf | at most 55 ms for a jump |
+| Reading it again from the library, with 5,000 highlights | 28 ms |
+| Searching the text of all 2,000 books | 3 to 28 ms |
+| Memory with 2,000 books | 51 MB |
+| Adding a book of 5 MB text | 0.6 s |
+| Opening it | 42 ms |
+| A jump to its middle, a new size, pages or scrolling | 13 to 15 ms |
+| Searching it for a common word | 40 ms |
+| The same without chapters, a jump to the middle | 47 ms |
 
 ## Later
 
