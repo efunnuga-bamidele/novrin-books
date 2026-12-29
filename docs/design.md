@@ -1,0 +1,140 @@
+# Novrin Books for Mac: first version
+
+An e-book library and reader with highlights. For somebody who is not technical: drop a book on the window, read, mark, find it again.
+
+Not in this version: books with copy protection, Kindle and comic formats, syncing, a shop, changing books, fonts that come with a book, embedded sound and video, notes on more than one part of a book at once, Windows, Linux and Android.
+
+## Safety rules
+
+These come before every feature. When a rule and a feature disagree, the feature goes.
+
+1. **What the user made is not lost.** Highlights, notes and bookmarks are written at once and safely, with older copies. A damaged or newer library is never overwritten.
+2. **A highlight never moves to a wrong place.** When its place cannot be found for certain, it says so and keeps its words.
+3. **The file that was added is only read.** The app keeps a copy of its own and never changes that either.
+4. **Books come from strangers.** They are taken apart by a helper that macOS locks in, with limits on size, work, time and memory. One bad book never stops the rest or takes the app down.
+5. **No network.** The app has no code that uses it. A web address in a book is shown in full and opened in the browser only after a click and a question.
+6. **Copy protection is left alone.** Such a book is named and not opened.
+7. **Removing asks**, says how many highlights and notes go, and uses the Trash. The notes go into the Trash with the book and can come back with it.
+8. **No pressure.** Reading goals are off at first. No streaks, no reminders, no red numbers.
+
+## What is read
+
+| Kind | How it is known |
+|---|---|
+| EPUB 2 and 3 | a ZIP file with `META-INF/container.xml` |
+| PDF | begins with `%PDF-` |
+| HTML | ending `html htm xhtml`, and it is text |
+| Markdown | ending `md markdown`, and it is text |
+| Plain text | ending `txt text`, and it is text |
+
+The contents decide before the ending does. Other formats are named (Kindle, FictionBook, comics, DjVu, Word, Adobe's `.acsm` ticket and others) and not guessed.
+
+**Copy protection.** EPUB: `META-INF/encryption.xml` names a part that is encrypted by anything but the two known ways of disguising fonts, or a page of the book is in that list, or Apple's `sinf.xml` or a Readium licence is there. PDF: it needs a password. A PDF that opens but forbids copying can be read and marked; its text is not copied and not exported.
+
+**Text encodings**: UTF-8, UTF-16 with a mark, what the file declares, else Windows Latin.
+
+### Limits
+
+| What | Limit |
+|---|---|
+| File | 500 MB |
+| Parts in an EPUB | 20,000 |
+| Text of a book, unpacked | 64 MB, and 30 million characters |
+| Style sheets | 4 MB and 10,000 rules together; 50 million comparisons, then styles stop |
+| Nesting | 200 deep; what is deeper is read as if it were not nested |
+| One picture | 64 MB, 100 million dots |
+| PDF | 20,000 pages |
+| Time and memory of the helper | 120 s for a new book, 30 s for a page or picture, 3 GB |
+
+What really comes out of a ZIP file is counted, not what it says about itself. Names in it are only keys: nothing is ever unpacked to the disk, so no path can lead out.
+
+## How a book is shown, and why
+
+**Own text layout, no web view.** An EPUB is a small web site. Two ways were weighed:
+
+| | Web view | Own layout |
+|---|---|---|
+| Looks as the publisher meant | nearly | simple books yes, richly designed ones no |
+| Scripts, network, files | must be switched off, in several places, for each version of macOS | there is nothing to switch off |
+| A place in a book | a path in a page that changes with the parser | a number |
+| Pages | tricks with columns, driven by scripts of our own | exact |
+| Same for PDF, text, EPUB | no | highlights, search, reading aloud, export are written once |
+
+Safety and exact places are what this app is for, so the layout is our own, with Core Text. The price: no floating boxes, no fonts from the book, tables only as simple columns, no formulas beyond their text, no drawings made of lines inside a page.
+
+A book is turned once into a **reading form**: parts with plain text, and lists that say which stretch is a heading, bold, a link, a picture. It holds no markup, no style sheet and no script. The window only ever sees this form.
+
+Kept from the markup: headings, paragraphs, quotes, lists, preformatted text, simple tables, rules, bold, italic, underlined, struck, raised, lowered, monospaced, small capitals, links, notes, pictures, reading for ruby (in brackets), direction. From style sheets, by tag, class, id and nesting: weight, slant, alignment, indent, margins at the side, hidden, page break before, direction, vertical writing. Everything else is left out.
+
+Vertical text (`writing-mode: vertical-rl`) is laid out in lines from top to bottom and pages from right to left. It is always in pages, not scrolling.
+
+**PDF** pages are drawn by the helper and arrive as bare dots, with the text and the box of each character. They keep their look; font, spacing and margins do not apply. Dark and sepia tint the page.
+
+## The helper
+
+The app starts itself again with `--reader` inside `sandbox-exec`, as Novrin Photos does: no network, no writing, no other programs, no reading of `/Users`, `/Volumes`, `/Applications` or temporary folders. The app hands over the bytes of the book through a pipe. Three jobs: turn a book into its reading form with a small cover; make a picture into dots; draw a page of a PDF. Answers are checked before use: sizes, and every number in the reading form against the length of its text.
+
+A book that ends the helper gets the reason beside its name in the list of what could not be added; the next one gets a new helper. When the helper cannot start, no book gets the blame.
+
+## A place in a book
+
+`(part, position)`: the number of the part and the number of UTF-16 units in its text. It does not depend on font, size, window or columns. Long parts are cut at paragraphs into pieces of about 60,000 characters, so that layout never has more than that to do; a paragraph over 8,000 characters is cut at a space. In a PDF a part is a page.
+
+A highlight keeps: part, start, end, **the words themselves**, 40 characters before and after, and a fingerprint of the text of its part. When a book is opened:
+
+1. Fingerprint equal and the words are there: it is exact.
+2. Otherwise (a later version of the app reads the book differently): the words are looked for in the whole book. One place, or one whose surroundings fit clearly better than all others, is taken.
+3. Otherwise it is listed under "place not found" with its words and note, drawn nowhere, and deleted only by the user.
+
+The place where the user reads is kept in the same way. It changes only when the user moves, not when the look changes: larger and smaller again leads to the same line.
+
+## Where things are kept
+
+`~/Library/Application Support/Novrin Books/`, folders `0700`, files `0600`:
+
+```
+library.sqlite     books, places, highlights, notes, bookmarks, collections, tags, reading days, look
+Books/<sha-256>/   the copy of each file, under its own name
+Safety copies/     of library.sqlite, one for each day of use, the last seven
+Cache.noindex/     reading forms, covers, search index; can be made again
+```
+
+- SQLite with a log and `synchronous=FULL`. Each step is whole or not there.
+- A safety copy is made at the start and at the end of each day of use, checked before it gets its name.
+- Newer version: left as it is, and the app says so. Damaged: nothing is overwritten; the window offers the newest sound copy or an empty library, and keeps the damaged file. Files in `Books` stay, and books that no library knows can be added again.
+- Not encrypted by the app. The user's account and FileVault protect it.
+
+**Adding**: the file is read once, its SHA-256 tells whether it is there already. The copy is written under a temporary name, sent to the disk, and gets its name; only then the library has the book.
+
+**Removing**: a folder with the book, its notes as a readable file and as data goes to the Trash. Only then the rows and the copy go. Dropping that folder on the window brings the book back with its notes; right after removing there is Undo.
+
+## Search
+
+Titles, authors, series and tags in memory. The text of all books in an index of SQLite (FTS5) with passages of 2,000 characters. All words must be in one passage; the last one may be the beginning of a word; words in quotation marks must stand together. Case and accents do not matter. Languages without spaces are indexed by single characters and compared again in the text.
+
+## Reading aloud, time and goals
+
+The voices are those of macOS, spoken sentence by sentence, with the sentence marked and the page following.
+
+Time left in the chapter: characters to the next entry of the contents, by the pace at which this reader turned pages lately (at first 1,100 characters a minute). Turns under 3 s and over 5 min do not count.
+
+Reading days: minutes while the reader is open, in front, and something moved in the last three minutes. A goal in minutes a day can be switched on; the page then shows how much of it is done, and nothing when it is not.
+
+## Parts of the program
+
+| In `BooksCore` | Does |
+|---|---|
+| `Zip`, `Markup`, `Style`, `Builder` | containers, tags, simple styles, text with marks |
+| `Epub`, `Plain`, `Sheets`, `Convert` | the formats |
+| `Form` | the reading form and its check |
+| `Reader` | the locked helper and its keeper |
+| `Library`, `Search`, `Keeper` | what is stored; the index; adding and removing |
+| `Anchor`, `Export` | finding places again; Markdown and text |
+| `Flow` | layout into lines and pages, rectangles, hits |
+| `Samples` | invented books, good and hostile |
+
+The markup reader is our own: one pass, no recursion, no document types, no entities but the fixed list of HTML. So "a billion laughs" and files from outside do not exist for it.
+
+## Later
+
+Fonts from the book, floating pictures, hyphenation, ruby above the line, formulas, notes across parts, comics, syncing between devices, other systems.
